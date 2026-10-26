@@ -3,9 +3,9 @@ import { RiskLevel } from '../types/dengue';
 /**
  * Normaliza strings para busca e correspondência robusta entre planilha e GeoJSON
  */
-export function normalizeKey(str: string): string {
+export function normalizeKey(str: string | null | undefined): string {
   if (!str) return '';
-  return str
+  return String(str)
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '') // remove acentos

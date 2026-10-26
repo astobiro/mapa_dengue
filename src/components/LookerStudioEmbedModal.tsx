@@ -4,10 +4,7 @@ import {
   CheckCircle2, 
   Copy, 
   ExternalLink, 
-  Layers, 
   LayoutDashboard, 
-  MapPin, 
-  Monitor, 
   Sparkles, 
   X 
 } from 'lucide-react';
@@ -18,7 +15,6 @@ interface LookerStudioEmbedModalProps {
   currentSheetUrl?: string;
   initialBairroColumn?: string;
   initialCasosColumn?: string;
-  initialIncidenciaColumn?: string;
   selectedWeek: string;
   availableWeeks: string[];
   filterDistrito: string;
@@ -36,7 +32,6 @@ export const LookerStudioEmbedModal: React.FC<LookerStudioEmbedModalProps> = ({
   currentSheetUrl,
   initialBairroColumn = '',
   initialCasosColumn = '',
-  initialIncidenciaColumn = '',
   selectedWeek,
   availableWeeks,
   filterDistrito,
@@ -59,7 +54,6 @@ export const LookerStudioEmbedModal: React.FC<LookerStudioEmbedModalProps> = ({
   const [sheetUrl, setSheetUrl] = useState<string>(currentSheetUrl || '');
   const [bairroCol, setBairroCol] = useState<string>(initialBairroColumn || '');
   const [casosCol, setCasosCol] = useState<string>(initialCasosColumn || '');
-  const [incidCol, setIncidCol] = useState<string>(initialIncidenciaColumn || '');
   const [geoJsonUrl, setGeoJsonUrl] = useState<string>(initialGeoJsonUrl || '');
 
   if (!isOpen) return null;
@@ -72,7 +66,6 @@ export const LookerStudioEmbedModal: React.FC<LookerStudioEmbedModalProps> = ({
   if (sheetUrl && sheetUrl.trim()) params.set('sheet', sheetUrl.trim());
   if (bairroCol && bairroCol.trim()) params.set('col_bairro', bairroCol.trim());
   if (casosCol && casosCol.trim()) params.set('col_casos', casosCol.trim());
-  if (incidCol && incidCol.trim()) params.set('col_incid', incidCol.trim());
   if (includeWeek && week) params.set('week', week);
   if (view && view !== 'bairro') params.set('view', view);
   if (distrito && distrito !== 'all') params.set('distrito', distrito);
@@ -216,12 +209,14 @@ export const LookerStudioEmbedModal: React.FC<LookerStudioEmbedModalProps> = ({
               {/* Métrica */}
               <div>
                 <label className="block text-slate-400 font-medium mb-1">Métrica Epidemiológica</label>
-                <input
-                  type="text"
-                  readOnly
-                  value="Número de Casos Prováveis"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-800 text-rose-300 font-semibold text-xs cursor-not-allowed"
-                />
+                <select
+                  value={metric}
+                  onChange={(e) => setMetric(e.target.value as ChoroplethMetric)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs"
+                >
+                  <option value="incidencia">Taxa de Incidência (por 100 mil hab.)</option>
+                  <option value="casos">Número de Casos Prováveis</option>
+                </select>
               </div>
 
               {/* Atualização Automática */}

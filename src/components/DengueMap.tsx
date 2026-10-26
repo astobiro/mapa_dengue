@@ -290,7 +290,7 @@ export const DengueMap: React.FC<DengueMapProps> = ({
         // Agrupado por distrito (Incidência com população oficial do arquivo arrumado)
         metricVal = metric === 'incidencia' ? dist.incidencia : dist.totalCasos;
       } else if (info) {
-        // Por bairro (Incidência da coluna INCID_BAIRRO ou calculada)
+        // Por bairro (Incidência calculada com população oficial do bairro)
         metricVal = metric === 'incidencia' ? info.incidencia : info.casos;
       }
 
@@ -395,7 +395,7 @@ export const DengueMap: React.FC<DengueMapProps> = ({
             </div>
           `;
         } else {
-          // Tooltip de Visualização por Bairro com Casos e Incidência (da coluna INCID_BAIRRO)
+          // Tooltip de Visualização por Bairro com Casos e Incidência (calculada com população oficial)
           const bCasos = info ? info.casos : 0;
           const bIncid = info ? info.incidencia : 0;
           const bPop = info?.populacao || popGeoJson || 0;
@@ -462,9 +462,14 @@ export const DengueMap: React.FC<DengueMapProps> = ({
                 }
               } catch {}
             } else {
-              // No modo bairro: selecionar bairro e dar zoom no bairro
+              // No modo bairro: selecionar bairro e dar zoom no bairro (ou desselecionar se já ativo)
               const bId = info?.id || feature.properties.id || feature.properties.NM_BAIRRO || feature.properties.name || '';
-              onSelectBairro(bId);
+              const currentActive = selectedBairroId || highlightSearchBairroId;
+              if (currentActive && (currentActive === bId || normalizeKey(currentActive) === normalizeKey(bId))) {
+                onSelectBairro(null);
+              } else {
+                onSelectBairro(bId);
+              }
             }
           }
         });
@@ -571,7 +576,7 @@ export const DengueMap: React.FC<DengueMapProps> = ({
     }
   }, [selectedDistrictName, filterDistrito, viewLevel]);
 
-  // Foco com zoom quando um bairro é pesquisado ou selecionado, e restauração ao fechar janela
+  // Foco com zoom quando um bairro é pesquisado ou selecionado, e restauração ao fechar seleção
   useEffect(() => {
     if (viewLevel === 'distrito') return;
     const targetId = highlightSearchBairroId || selectedBairroId || null;
@@ -587,11 +592,11 @@ export const DengueMap: React.FC<DengueMapProps> = ({
     if (!map) return;
 
     if (targetId) {
-      // Salvar estado prévio antes de focar no bairro selecionado
+      // Salvar estado prévio de visão geral antes de focar no bairro selecionado
       if (!previousViewStateRef.current) {
         const c = map.getCenter();
         const z = map.getZoom();
-        if (c && isFinite(c.lat) && isFinite(c.lng) && isFinite(z)) {
+        if (c && isFinite(c.lat) && isFinite(c.lng) && isFinite(z) && z <= 12.5) {
           previousViewStateRef.current = {
             center: c,
             zoom: z
@@ -623,18 +628,69 @@ export const DengueMap: React.FC<DengueMapProps> = ({
         }
       });
     } else if (prevTargetId) {
-      // Quando fechar a janela do bairro (targetId é null após ter um selecionado), retornar à visão anterior
-      if (previousViewStateRef.current) {
-        const { center, zoom } = previousViewStateRef.current;
-        previousViewStateRef.current = null;
-        if (center && isFinite(center.lat) && isFinite(center.lng) && isFinite(zoom)) {
-          safeFlyTo(map, center, zoom, {
+      // Quando fechar a seleção do bairro (targetId é null após ter um selecionado), retornar à visão adequada
+      const activeDistrict = (filterDistrito && filterDistrito !== 'all') ? filterDistrito : selectedDistrictName;
+      let restoredToDistrict = false;
+
+      // 1. Se houver um distrito ativo filtrado, enquadrar no distrito
+      if (activeDistrict && geoJsonLayerRef.current) {
+        const distNorm = normalizeKey(activeDistrict);
+        let distBounds: L.LatLngBounds | null = null;
+        geoJsonLayerRef.current.eachLayer((layer: any) => {
+          const feat = layer.feature;
+          if (!feat) return;
+          const p = feat.properties;
+          const dName = p.layer || p.Layer || p.distrito || p.distritoSanitario || '';
+          if (normalizeKey(dName) === distNorm) {
+            try {
+              const b = layer.getBounds();
+              if (isSafeBounds(b)) {
+                if (!distBounds) {
+                  distBounds = L.latLngBounds(b.getSouthWest(), b.getNorthEast());
+                } else {
+                  distBounds.extend(b);
+                }
+              }
+            } catch {}
+          }
+        });
+
+        if (distBounds && isSafeBounds(distBounds)) {
+          previousViewStateRef.current = null;
+          safeFlyToBounds(map, distBounds, {
+            padding: [50, 50],
+            maxZoom: 13,
             duration: 1.0
           });
+          restoredToDistrict = true;
+        }
+      }
+
+      // 2. Se não restaurou para distrito, restaurar para o estado anterior salvo ou visão geral de São Luís
+      if (!restoredToDistrict) {
+        if (previousViewStateRef.current && previousViewStateRef.current.zoom <= 12.5) {
+          const { center, zoom } = previousViewStateRef.current;
+          previousViewStateRef.current = null;
+          if (center && isFinite(center.lat) && isFinite(center.lng) && isFinite(zoom)) {
+            safeFlyTo(map, center, zoom, {
+              duration: 1.0
+            });
+          } else if (geoJsonLayerRef.current) {
+            const bounds = geoJsonLayerRef.current.getBounds();
+            if (isSafeBounds(bounds)) {
+              safeFlyToBounds(map, bounds, { padding: [20, 20], duration: 1.0 });
+            }
+          }
+        } else if (geoJsonLayerRef.current) {
+          previousViewStateRef.current = null;
+          const bounds = geoJsonLayerRef.current.getBounds();
+          if (isSafeBounds(bounds)) {
+            safeFlyToBounds(map, bounds, { padding: [20, 20], duration: 1.0 });
+          }
         }
       }
     }
-  }, [highlightSearchBairroId, selectedBairroId, viewLevel]);
+  }, [highlightSearchBairroId, selectedBairroId, viewLevel, filterDistrito, selectedDistrictName]);
 
   const handleResetBounds = () => {
     if (geoJsonLayerRef.current && mapInstanceRef.current) {
@@ -656,18 +712,6 @@ export const DengueMap: React.FC<DengueMapProps> = ({
           <div className="flex items-center rounded-xl bg-slate-900/90 border border-slate-700/80 p-0.5 text-xs backdrop-blur-md shadow-lg">
             <button
               type="button"
-              onClick={() => onChangeMetric('casos')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                metric === 'casos' 
-                  ? 'bg-amber-600 text-white shadow-sm' 
-                  : 'text-slate-400 hover:text-white'
-              }`}
-              title="Exibir Casos Prováveis"
-            >
-              Casos
-            </button>
-            <button
-              type="button"
               onClick={() => onChangeMetric('incidencia')}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
                 metric === 'incidencia' 
@@ -677,6 +721,18 @@ export const DengueMap: React.FC<DengueMapProps> = ({
               title="Exibir Taxa de Incidência (por 100 mil hab.)"
             >
               Incidência
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeMetric('casos')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                metric === 'casos' 
+                  ? 'bg-amber-600 text-white shadow-sm' 
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="Exibir Casos Prováveis"
+            >
+              Casos
             </button>
           </div>
         )}

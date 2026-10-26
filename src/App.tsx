@@ -3,6 +3,7 @@ import { SAO_LUIS_BAIRROS_GEOJSON } from './data/saoLuisGeoJson';
 import { INITIAL_EPIDEMIOLOGY_DATA } from './data/mockEpidemiologyData';
 import { 
   BairroEpidemiology, 
+  BairroSearchItem,
   BasemapTheme, 
   ChoroplethMetric, 
   DistrictEpidemiology, 
@@ -45,10 +46,9 @@ export default function App() {
   const initialSheetUrl = queryParams.get('sheet') || queryParams.get('url') || '';
   const initialColBairro = queryParams.get('col_bairro') || queryParams.get('bairro_col') || '';
   const initialColCasos = queryParams.get('col_casos') || queryParams.get('casos_col') || '';
-  const initialColIncid = queryParams.get('col_incid') || queryParams.get('incid_col') || '';
   
-  // Métrica padrão: Número de Casos Prováveis ('casos') ou Incidência ('incidencia')
-  const initialMetric = (queryParams.get('metric') as ChoroplethMetric) || 'casos';
+  // Métrica padrão: Incidência ('incidencia') ou Número de Casos Prováveis ('casos')
+  const initialMetric = (queryParams.get('metric') as ChoroplethMetric) || 'incidencia';
   // Camada padrão: OpenStreetMap ('osm')
   const initialTheme = (queryParams.get('theme') as BasemapTheme) || 'osm';
   const initialRefresh = queryParams.get('refresh') ? Number(queryParams.get('refresh')) : 300;
@@ -66,7 +66,6 @@ export default function App() {
         if (initialSheetUrl) parsed.url = initialSheetUrl;
         if (initialColBairro) parsed.bairroColumn = initialColBairro;
         if (initialColCasos) parsed.casosColumn = initialColCasos;
-        if (initialColIncid) parsed.incidenciaColumn = initialColIncid;
         return parsed;
       }
     } catch {}
@@ -75,7 +74,6 @@ export default function App() {
       url: initialSheetUrl,
       bairroColumn: initialColBairro || undefined,
       casosColumn: initialColCasos || undefined,
-      incidenciaColumn: initialColIncid || undefined,
       autoRefreshIntervalSeconds: initialRefresh,
       sourceType: initialSheetUrl ? 'google_sheets' : 'local_demo',
       lastFetchedAt: new Date().toISOString()
@@ -216,9 +214,9 @@ export default function App() {
       .sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [currentWeekSummary, geoJsonData, districtsData]);
 
-  // Lista de Bairros para Busca
-  const bairrosList = useMemo(() => {
-    const list: Array<{ id: string; name: string }> = [];
+  // Lista de Bairros para Busca com Distrito e Métricas Epidemiológicas
+  const bairrosList: BairroSearchItem[] = useMemo(() => {
+    const list: BairroSearchItem[] = [];
     const seen = new Set<string>();
 
     geoJsonData.features.forEach(f => {
@@ -227,14 +225,31 @@ export default function App() {
       const bName = p.NM_BAIRRO || p.name || 'Bairro';
       if (!seen.has(bId)) {
         seen.add(bId);
-        list.push({ id: bId, name: bName });
+        const epData = currentWeekSummary.bairros?.[bId] || currentWeekSummary.bairros?.[normalizeKey(bName)];
+        const rawD = epData?.distritoSanitario || p.layer || p.distrito;
+        const distName = rawD ? getCanonicalDistrictName(rawD) : undefined;
+        list.push({ 
+          id: bId, 
+          name: bName,
+          distrito: distName,
+          casos: epData?.casos,
+          incidencia: epData?.incidencia,
+          populacao: epData?.populacao
+        });
       }
     });
 
     Object.values(currentWeekSummary.bairros || {}).forEach(b => {
       if (!seen.has(b.id)) {
         seen.add(b.id);
-        list.push({ id: b.id, name: b.bairroNome });
+        list.push({ 
+          id: b.id, 
+          name: b.bairroNome,
+          distrito: b.distritoSanitario,
+          casos: b.casos,
+          incidencia: b.incidencia,
+          populacao: b.populacao
+        });
       }
     });
 
@@ -318,8 +333,7 @@ export default function App() {
         activeGeo,
         {
           bairroColumn: cfg.bairroColumn,
-          casosColumn: cfg.casosColumn,
-          incidenciaColumn: cfg.incidenciaColumn
+          casosColumn: cfg.casosColumn
         }
       );
       
@@ -386,7 +400,6 @@ export default function App() {
         const sheetTab = (sheetsCfg.sheetName || configData.sheetName || '').trim();
         const colB = (sheetsCfg.bairroColumn || sheetsCfg.colunaBairro || configData.bairroColumn || configData.colunaBairro || '').trim();
         const colC = (sheetsCfg.casosColumn || sheetsCfg.colunaCasos || configData.casosColumn || configData.colunaCasos || '').trim();
-        const colIncid = (sheetsCfg.incidenciaColumn || sheetsCfg.colunaIncidencia || configData.incidenciaColumn || configData.colunaIncidencia || '').trim();
         const refreshSec = Number(sheetsCfg.autoRefreshIntervalSeconds || configData.autoRefreshIntervalSeconds) || 300;
 
         // Se houver URL da planilha definida no config.json e não sobrescrita por parâmetro de URL
@@ -396,7 +409,6 @@ export default function App() {
             sheetName: sheetTab || undefined,
             bairroColumn: colB || 'NM_BAIRRO',
             casosColumn: colC || 'N_CASOS',
-            incidenciaColumn: colIncid || 'INCID_BAIRRO',
             autoRefreshIntervalSeconds: refreshSec,
             sourceType: 'google_sheets',
             lastFetchedAt: new Date().toISOString()
@@ -405,14 +417,13 @@ export default function App() {
           setSheetsConfig(newConfig);
           // Sincroniza uma única vez na inicialização
           syncGoogleSheets(newConfig);
-        } else if (!initialSheetUrl && (colB || colC || colIncid || sheetTab)) {
+        } else if (!initialSheetUrl && (colB || colC || sheetTab)) {
           // Atualiza colunas e aba padrão caso não tenham sido definidas
           setSheetsConfig((prev) => ({
             ...prev,
             sheetName: prev.sheetName || (sheetTab || undefined),
             bairroColumn: prev.bairroColumn || (colB || undefined),
             casosColumn: prev.casosColumn || (colC || undefined),
-            incidenciaColumn: prev.incidenciaColumn || (colIncid || undefined),
             autoRefreshIntervalSeconds: prev.autoRefreshIntervalSeconds || refreshSec
           }));
         }
@@ -520,6 +531,14 @@ export default function App() {
     localStorage.removeItem(LOCAL_STORAGE_KEY_GEOJSON_URL);
   };
 
+  const handleSelectBairro = useCallback((bId: string | null) => {
+    setSelectedBairroId(bId);
+    setSearchedBairroId(bId);
+    if (bId && viewLevel !== 'bairro') {
+      setViewLevel('bairro');
+    }
+  }, [viewLevel]);
+
   const handleSelectDistrito = useCallback((dist: string) => {
     setFilterDistrito(dist);
     if (dist === 'all') {
@@ -533,9 +552,9 @@ export default function App() {
         if (b && normalizeKey(b.distritoSanitario) === normalizeKey(dist)) {
           return prevBairroId;
         }
+        setSearchedBairroId(null);
         return null;
       });
-      // Permanece na visualização atual (se estiver na visualização de bairros, continua nela)
     }
   }, [currentWeekSummary.bairros]);
 
@@ -544,6 +563,7 @@ export default function App() {
     setViewLevel(level);
     if (level === 'distrito') {
       setSelectedBairroId(null);
+      setSearchedBairroId(null);
       if (filterDistrito && filterDistrito !== 'all') {
         setSelectedDistrictName(filterDistrito);
       }
@@ -567,10 +587,8 @@ export default function App() {
           onChangeDistrito={handleSelectDistrito}
           distritosList={distritosList}
           bairrosList={bairrosList}
-          onSearchBairro={(bId) => {
-            setSearchedBairroId(bId);
-            if (bId) setSelectedBairroId(bId);
-          }}
+          selectedBairroId={selectedBairroId}
+          onSearchBairro={handleSelectBairro}
           onOpenSheetsModal={() => setIsSheetsModalOpen(true)}
           onOpenGeoJsonModal={() => setIsGeoJsonModalOpen(true)}
           onOpenLookerModal={() => setIsLookerModalOpen(true)}
@@ -604,10 +622,8 @@ export default function App() {
             onChangeDistrito={handleSelectDistrito}
             distritosList={distritosList}
             bairrosList={bairrosList}
-            onSearchBairro={(bId) => {
-              setSearchedBairroId(bId);
-              if (bId) setSelectedBairroId(bId);
-            }}
+            selectedBairroId={selectedBairroId}
+            onSearchBairro={handleSelectBairro}
             onRefreshData={() => syncGoogleSheets()}
             isRefreshing={isRefreshing}
             onExitEmbedMode={() => setIsEmbedMode(false)}
@@ -626,7 +642,7 @@ export default function App() {
           districtsData={districtsData}
           viewLevel={viewLevel}
           selectedBairroId={selectedBairroId}
-          onSelectBairro={setSelectedBairroId}
+          onSelectBairro={handleSelectBairro}
           selectedDistrictName={selectedDistrictName}
           onSelectDistrict={setSelectedDistrictName}
           metric={metric}
@@ -650,7 +666,7 @@ export default function App() {
             }
             viewLevel={viewLevel}
             onClose={() => {
-              setSelectedBairroId(null);
+              handleSelectBairro(null);
               setSelectedDistrictName(null);
             }}
             isEmbedMode={isEmbedMode}
@@ -678,7 +694,6 @@ export default function App() {
         currentSheetUrl={sheetsConfig.url}
         initialBairroColumn={sheetsConfig.bairroColumn}
         initialCasosColumn={sheetsConfig.casosColumn}
-        initialIncidenciaColumn={sheetsConfig.incidenciaColumn}
         selectedWeek={selectedWeek}
         availableWeeks={availableWeeks}
         filterDistrito={filterDistrito}

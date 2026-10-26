@@ -1,6 +1,7 @@
 import { SAO_LUIS_BAIRROS_GEOJSON } from './saoLuisGeoJson';
+import bairroDistritosData from './bairroDistritosArrumado.json';
 import { BairroEpidemiology, RiskLevel, WeeklyDataSummary } from '../types/dengue';
-import { getCanonicalDistrictName, normalizeKey } from '../services/sheetsService';
+import { getCanonicalDistrictName, normalizeKey } from '../utils/districtNames';
 
 export function calculateRiskLevel(incidencia: number): RiskLevel {
   if (incidencia >= 500) return 'muito_alto';
@@ -69,14 +70,18 @@ function generateInitialSummary(semana: string, dataReferencia: string): WeeklyD
     const p = feature.properties;
     const id = p.id || normalizeKey(p.NM_BAIRRO || p.name || '');
     const bairroNome = p.NM_BAIRRO || p.name || 'Bairro';
-    const populacao = Number(p.POPULACAO) || 25000;
+    const normTarget = normalizeKey(bairroNome);
+    const officialBairro = (bairroDistritosData.bairros as Record<string, any>)[bairroNome.toUpperCase()] ||
+      Object.values(bairroDistritosData.bairros).find((b: any) => normalizeKey(b.nome) === normTarget);
+
+    const populacao = officialBairro?.populacao ?? (Number(p.POPULACAO) || 25000);
     const casos = CASOS_EXEMPLO[id] ?? Math.round(populacao * 0.002);
     
-    // Incidência calculada rigorosamente usando POPULACAO do geojson
+    // Incidência calculada rigorosamente usando a população oficial do bairro
     const incidencia = populacao > 0 ? Math.round(((casos / populacao) * 100000) * 10) / 10 : 0;
     const nivelRisco = calculateRiskLevel(incidencia);
 
-    const rawDist = p.layer || p.Layer || p.distrito || 'DISTRITO 1 - CENTRO';
+    const rawDist = officialBairro?.distrito ?? (p.layer || p.Layer || p.distrito || 'DISTRITO 1 - CENTRO');
     const distritoSanitario = getCanonicalDistrictName(rawDist);
 
     const item: BairroEpidemiology = {

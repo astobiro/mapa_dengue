@@ -3,7 +3,6 @@ import { BairroEpidemiology, DistrictEpidemiology, MapViewLevel } from '../types
 import { 
   AlertTriangle, 
   Building2, 
-  FileSpreadsheet, 
   ShieldCheck, 
   X 
 } from 'lucide-react';
@@ -148,7 +147,7 @@ export const BairroDetailPanel: React.FC<BairroDetailPanelProps> = ({
               {totalIncidencia.toLocaleString('pt-BR')}
             </div>
             <span className="text-[10px] text-slate-400 block mt-0.5">
-              {isDistrictMode ? 'população oficial' : 'coluna INCID_BAIRRO'}
+              população oficial
             </span>
           </div>
         </div>

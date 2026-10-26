@@ -1,17 +1,15 @@
 import React, { useState } from 'react';
-import { ChoroplethMetric, MapViewLevel, WeeklyDataSummary } from '../types/dengue';
+import { BairroSearchItem, ChoroplethMetric, MapViewLevel, WeeklyDataSummary } from '../types/dengue';
+import { BairroSearchDropdown } from './BairroSearchDropdown';
 import { 
   Calendar, 
   ChevronDown, 
   ChevronUp, 
   Filter, 
-  Layers, 
   Maximize2, 
   RefreshCw, 
-  Search, 
   ShieldAlert, 
-  SlidersHorizontal, 
-  X 
+  SlidersHorizontal 
 } from 'lucide-react';
 
 interface MinimizedEmbedFiltersProps {
@@ -26,7 +24,8 @@ interface MinimizedEmbedFiltersProps {
   filterDistrito: string;
   onChangeDistrito: (distrito: string) => void;
   distritosList: string[];
-  bairrosList: Array<{ id: string; name: string }>;
+  bairrosList: BairroSearchItem[];
+  selectedBairroId?: string | null;
   onSearchBairro: (bairroId: string | null) => void;
   onRefreshData: () => void;
   isRefreshing: boolean;
@@ -42,12 +41,13 @@ export const MinimizedEmbedFilters: React.FC<MinimizedEmbedFiltersProps> = ({
   onSelectWeek,
   viewLevel,
   onChangeViewLevel,
-  metric = 'casos',
+  metric = 'incidencia',
   onChangeMetric,
   filterDistrito,
   onChangeDistrito,
   distritosList,
   bairrosList,
+  selectedBairroId,
   onSearchBairro,
   onRefreshData,
   isRefreshing,
@@ -55,24 +55,6 @@ export const MinimizedEmbedFilters: React.FC<MinimizedEmbedFiltersProps> = ({
   lastUpdatedText
 }) => {
   const [isCollapsed, setIsCollapsed] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [showSearchDropdown, setShowSearchDropdown] = useState(false);
-
-  const filteredBairros = searchTerm.trim()
-    ? bairrosList.filter(b => b.name.toLowerCase().includes(searchTerm.toLowerCase().trim()))
-    : [];
-
-  const handleSelectBairroSearch = (bId: string, bName: string) => {
-    onSearchBairro(bId);
-    setSearchTerm(bName);
-    setShowSearchDropdown(false);
-  };
-
-  const clearSearch = () => {
-    setSearchTerm('');
-    onSearchBairro(null);
-    setShowSearchDropdown(false);
-  };
 
   // Se estiver recolhido, mostrar apenas um botão discreto e informativo
   if (isCollapsed) {
@@ -130,19 +112,9 @@ export const MinimizedEmbedFilters: React.FC<MinimizedEmbedFiltersProps> = ({
           </button>
         </div>
 
-        {/* Alternador de Métrica (Casos vs Incidência) */}
+        {/* Alternador de Métrica (Incidência vs Casos) */}
         {onChangeMetric && (
           <div className="flex items-center rounded-xl bg-slate-950/80 border border-slate-800 p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => onChangeMetric('casos')}
-              className={`px-2 py-1 rounded-lg text-xs font-semibold transition ${
-                metric === 'casos' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Casos Prováveis"
-            >
-              Casos
-            </button>
             <button
               type="button"
               onClick={() => onChangeMetric('incidencia')}
@@ -152,6 +124,16 @@ export const MinimizedEmbedFilters: React.FC<MinimizedEmbedFiltersProps> = ({
               title="Taxa de Incidência (por 100 mil hab.)"
             >
               Incidência
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeMetric('casos')}
+              className={`px-2 py-1 rounded-lg text-xs font-semibold transition ${
+                metric === 'casos' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+              }`}
+              title="Casos Prováveis"
+            >
+              Casos
             </button>
           </div>
         )}
@@ -191,46 +173,14 @@ export const MinimizedEmbedFilters: React.FC<MinimizedEmbedFiltersProps> = ({
           </select>
         </div>
 
-        {/* Busca Rápida de Bairro */}
-        <div className="relative hidden md:block w-48">
-          <div className="relative flex items-center">
-            <Search className="w-3 h-3 text-slate-400 absolute left-2.5 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Buscar bairro..."
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setShowSearchDropdown(true);
-              }}
-              onFocus={() => setShowSearchDropdown(true)}
-              className="w-full pl-7 pr-6 py-1 rounded-xl bg-slate-950/80 border border-slate-800 focus:border-rose-500 text-xs text-white placeholder:text-slate-500 focus:outline-none transition"
-            />
-            {searchTerm && (
-              <button
-                onClick={clearSearch}
-                className="absolute right-1.5 p-0.5 rounded text-slate-400 hover:text-white"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-
-          {showSearchDropdown && filteredBairros.length > 0 && (
-            <div className="absolute left-0 right-0 mt-1 max-h-44 overflow-y-auto rounded-xl bg-slate-900 border border-slate-700 shadow-2xl z-50 text-xs">
-              {filteredBairros.slice(0, 6).map(b => (
-                <button
-                  key={b.id}
-                  onClick={() => handleSelectBairroSearch(b.id, b.name)}
-                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-slate-200 hover:text-white flex items-center justify-between border-b border-slate-800/50 last:border-0"
-                >
-                  <span className="font-medium truncate">{b.name}</span>
-                  <span className="text-[10px] text-rose-400">Ver →</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        {/* Filtro Dropdown com Suporte a Busca Textual de Bairros (ao lado do filtro de distrito) */}
+        <BairroSearchDropdown
+          bairrosList={bairrosList}
+          selectedBairroId={selectedBairroId ?? null}
+          onSelectBairro={onSearchBairro}
+          filterDistrito={filterDistrito}
+          compact
+        />
 
         {/* Resumo de Casos Prováveis */}
         <div className="hidden lg:flex items-center gap-1.5 px-2 py-1 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-semibold">

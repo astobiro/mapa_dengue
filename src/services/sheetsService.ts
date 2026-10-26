@@ -344,7 +344,7 @@ export async function fetchEpidemiologyFromGoogleSheets(
   rawUrl: string,
   sheetName?: string,
   geoJson?: GeoJsonNeighborhoodCollection,
-  customColumns?: { bairroColumn?: string; casosColumn?: string; incidenciaColumn?: string }
+  customColumns?: { bairroColumn?: string; casosColumn?: string }
 ): Promise<{
   weeks: Record<string, WeeklyDataSummary>;
   activeWeek: string;
@@ -370,7 +370,7 @@ export async function fetchEpidemiologyFromGoogleSheets(
 export function parseEpidemiologyCsv(
   csvText: string,
   geoJson?: GeoJsonNeighborhoodCollection,
-  customColumns?: { bairroColumn?: string; casosColumn?: string; incidenciaColumn?: string }
+  customColumns?: { bairroColumn?: string; casosColumn?: string }
 ): {
   weeks: Record<string, WeeklyDataSummary>;
   activeWeek: string;
@@ -402,7 +402,6 @@ export function parseEpidemiologyCsv(
 
   const customColBairro = customColumns?.bairroColumn?.trim();
   const customColCasos = customColumns?.casosColumn?.trim();
-  const customColIncid = customColumns?.incidenciaColumn?.trim();
 
   // Seleção por coluna informada pelo usuário ou detecção automática
   const colBairro = (customColBairro && keys.find(k => k === customColBairro || normalizeKey(k) === normalizeKey(customColBairro)))
@@ -414,10 +413,6 @@ export function parseEpidemiologyCsv(
     || findKey(['n_casos', 'ncasos', 'numero_de_casos', 'casos', 'casos_provaveis', 'total_casos']) 
     || keys[1] 
     || 'N_CASOS';
-
-  const colIncidencia = (customColIncid && keys.find(k => k === customColIncid || normalizeKey(k) === normalizeKey(customColIncid)))
-    || findKey(['incid_bairro', 'incidbairro', 'incidencia_bairro', 'incid', 'incidencia', 'taxa_incidencia', 'tx_incid'])
-    || undefined;
 
   const colSemana = findKey(['semana', 'semana_epidemiologica', 'se', 'periodo']);
 
@@ -448,11 +443,12 @@ export function parseEpidemiologyCsv(
       }
     }
 
+    const officialBairro = getOfficialBairroInfo(bairroNomeInput) || (geoInfo?.officialName ? getOfficialBairroInfo(geoInfo.officialName) : undefined);
     const finalId = geoInfo?.featId || id;
-    const populacao = geoInfo?.populacao ?? 25000;
-    const rawDistSanitario = geoInfo?.distrito ?? 'DISTRITO 1 - CENTRO';
-    const distritoSanitario = normalizeKey(rawDistSanitario) === 'sao luis' ? 'DISTRITO 1 - CENTRO' : rawDistSanitario;
-    const bairroNome = geoInfo?.officialName ?? bairroNomeInput;
+    const populacao = officialBairro?.populacao ?? (geoInfo?.populacao ?? 25000);
+    const rawDistSanitario = officialBairro?.distrito ?? (geoInfo?.distrito ?? 'DISTRITO 1 - CENTRO');
+    const distritoSanitario = getCanonicalDistrictName(normalizeKey(rawDistSanitario) === 'sao luis' ? 'DISTRITO 1 - CENTRO' : rawDistSanitario);
+    const bairroNome = officialBairro?.nome ?? (geoInfo?.officialName ?? bairroNomeInput);
 
     if (!weeks[semana]) {
       weeks[semana] = {
@@ -471,18 +467,8 @@ export function parseEpidemiologyCsv(
     const existing = currentWeekObj.bairros[finalId];
     const totalCasosBairro = (existing ? existing.casos : 0) + casos;
 
-    // Se houver valor explícito na coluna INCID_BAIRRO da planilha, utilizar diretamente
-    const rawIncid = colIncidencia && row[colIncidencia] !== undefined ? row[colIncidencia] : null;
-    let directIncidencia: number | null = null;
-    if (rawIncid !== null && String(rawIncid).trim() !== '') {
-      const parsedNum = parseBrazilianNumber(rawIncid);
-      if (!isNaN(parsedNum)) {
-        directIncidencia = Math.round(parsedNum * 10) / 10;
-      }
-    }
-
-    const calculatedIncid = populacao > 0 ? Math.round(((totalCasosBairro / populacao) * 100000) * 10) / 10 : 0;
-    const incidencia = directIncidencia !== null ? directIncidencia : calculatedIncid;
+    // Incidência calculada rigorosamente por 100.000 habitantes baseada na população oficial do bairro do arquivo Excel
+    const incidencia = populacao > 0 ? Math.round(((totalCasosBairro / populacao) * 100000) * 10) / 10 : 0;
     const nivelRisco = calculateRiskLevel(incidencia);
 
     const item: BairroEpidemiology = {

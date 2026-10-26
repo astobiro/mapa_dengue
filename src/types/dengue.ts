@@ -39,7 +39,6 @@ export interface SheetsConfig {
   sheetName?: string;
   bairroColumn?: string; // Nome da coluna do Bairro (ex: 'NM_BAIRRO' ou 'NM_BAIRRO_PROX')
   casosColumn?: string;  // Nome da coluna de Número de Casos (ex: 'N_CASOS')
-  incidenciaColumn?: string; // Nome da coluna de Taxa de Incidência (ex: 'INCID_BAIRRO')
   autoRefreshIntervalSeconds: number; // 0 = desativado, 60 = 1min, 300 = 5min, etc.
   lastFetchedAt?: string;
   sourceType: 'google_sheets' | 'csv_url' | 'local_demo' | 'custom_upload';
@@ -50,20 +49,16 @@ export interface MapConfigFile {
   sheetName?: string;
   bairroColumn?: string;
   casosColumn?: string;
-  incidenciaColumn?: string;
   colunaBairro?: string;
   colunaCasos?: string;
-  colunaIncidencia?: string;
   autoRefreshIntervalSeconds?: number;
   googleSheets?: {
     url?: string;
     sheetName?: string;
     bairroColumn?: string;
     casosColumn?: string;
-    incidenciaColumn?: string;
     colunaBairro?: string;
     colunaCasos?: string;
-    colunaIncidencia?: string;
     autoRefreshIntervalSeconds?: number;
   };
   mapa?: {
@@ -101,4 +96,13 @@ export interface GeoJsonNeighborhoodCollection {
   type: 'FeatureCollection';
   name?: string;
   features: GeoJsonNeighborhoodFeature[];
+}
+
+export interface BairroSearchItem {
+  id: string;
+  name: string;
+  distrito?: string;
+  casos?: number;
+  incidencia?: number;
+  populacao?: number;
 }

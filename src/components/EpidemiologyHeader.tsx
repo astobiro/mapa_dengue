@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
-import { ChoroplethMetric, MapViewLevel, WeeklyDataSummary } from '../types/dengue';
+import React from 'react';
+import { BairroSearchItem, ChoroplethMetric, MapViewLevel, WeeklyDataSummary } from '../types/dengue';
 import { PWAInstallButton } from './PWAInstallButton';
+import { BairroSearchDropdown } from './BairroSearchDropdown';
 import { 
-  BarChart3, 
   Calendar, 
-  ChevronDown, 
   FileSpreadsheet, 
   Filter, 
   Layers, 
@@ -12,9 +11,8 @@ import {
   Maximize2, 
   Minimize2, 
   RefreshCw, 
-  Search, 
   ShieldAlert, 
-  X 
+  Activity
 } from 'lucide-react';
 
 interface EpidemiologyHeaderProps {
@@ -29,7 +27,8 @@ interface EpidemiologyHeaderProps {
   filterDistrito: string;
   onChangeDistrito: (distrito: string) => void;
   distritosList: string[];
-  bairrosList: Array<{ id: string; name: string }>;
+  bairrosList: BairroSearchItem[];
+  selectedBairroId?: string | null;
   onSearchBairro: (bairroId: string | null) => void;
   onOpenSheetsModal: () => void;
   onOpenGeoJsonModal: () => void;
@@ -55,6 +54,7 @@ export const EpidemiologyHeader: React.FC<EpidemiologyHeaderProps> = ({
   onChangeDistrito,
   distritosList,
   bairrosList,
+  selectedBairroId,
   onSearchBairro,
   onOpenSheetsModal,
   onOpenGeoJsonModal,
@@ -66,24 +66,6 @@ export const EpidemiologyHeader: React.FC<EpidemiologyHeaderProps> = ({
   lastUpdatedText,
   sourceType
 }) => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [showSearchDropdown, setShowSearchDropdown] = useState(false);
-
-  const filteredBairros = searchTerm.trim()
-    ? bairrosList.filter(b => b.name.toLowerCase().includes(searchTerm.toLowerCase().trim()))
-    : [];
-
-  const handleSelectBairroSearch = (bId: string, bName: string) => {
-    onSearchBairro(bId);
-    setSearchTerm(bName);
-    setShowSearchDropdown(false);
-  };
-
-  const clearSearch = () => {
-    setSearchTerm('');
-    onSearchBairro(null);
-    setShowSearchDropdown(false);
-  };
 
   return (
     <header className="w-full bg-slate-900/95 backdrop-blur-xl border-b border-slate-800 text-slate-100 z-30 transition-all shadow-lg">
@@ -232,19 +214,9 @@ export const EpidemiologyHeader: React.FC<EpidemiologyHeaderProps> = ({
             </div>
           )}
 
-          {/* Controle de Métrica: Casos Prováveis vs Incidência */}
+          {/* Controle de Métrica: Incidência vs Casos Prováveis */}
           <div className="flex items-center rounded-xl bg-slate-900 border border-slate-700/80 p-0.5 text-xs">
             <span className="text-[10px] text-slate-400 font-semibold px-2 hidden lg:inline">Métrica:</span>
-            <button
-              type="button"
-              onClick={() => onChangeMetric('casos')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
-                metric === 'casos' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Exibir Número de Casos Prováveis"
-            >
-              Casos
-            </button>
             <button
               type="button"
               onClick={() => onChangeMetric('incidencia')}
@@ -254,6 +226,16 @@ export const EpidemiologyHeader: React.FC<EpidemiologyHeaderProps> = ({
               title="Exibir Taxa de Incidência por 100 mil habitantes"
             >
               Incidência
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeMetric('casos')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
+                metric === 'casos' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+              }`}
+              title="Exibir Número de Casos Prováveis"
+            >
+              Casos
             </button>
           </div>
 
@@ -273,47 +255,32 @@ export const EpidemiologyHeader: React.FC<EpidemiologyHeaderProps> = ({
               ))}
             </select>
           </div>
+
+          {/* Filtro Dropdown com Suporte a Busca Textual para Procurar Bairros (ao lado do filtro de distrito) */}
+          <BairroSearchDropdown
+            bairrosList={bairrosList}
+            selectedBairroId={selectedBairroId ?? null}
+            onSelectBairro={onSearchBairro}
+            filterDistrito={filterDistrito}
+          />
         </div>
 
-        {/* Busca Rápida de Bairro com Autocomplete */}
-        <div className="relative w-full sm:w-64">
-          <div className="relative flex items-center">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Buscar bairro (ex: Cohatrac, Turu)..."
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setShowSearchDropdown(true);
-              }}
-              onFocus={() => setShowSearchDropdown(true)}
-              className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-slate-900 border border-slate-700/80 focus:border-rose-500 text-xs text-white placeholder:text-slate-500 focus:outline-none transition"
-            />
-            {searchTerm && (
-              <button
-                onClick={clearSearch}
-                className="absolute right-2 p-0.5 rounded text-slate-400 hover:text-white"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+        {/* Resumo Dinâmico / Indicador de Casos */}
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-300">
+            <Activity className="w-3.5 h-3.5 text-amber-400" />
+            <span>
+              Total: <strong className="text-white font-bold">{summary.totalCasos.toLocaleString('pt-BR')}</strong> casos
+            </span>
+            {summary.incidenciaMedia > 0 && (
+              <>
+                <span className="text-slate-600">•</span>
+                <span className="text-rose-400 font-semibold">
+                  {summary.incidenciaMedia.toLocaleString('pt-BR')}/100k
+                </span>
+              </>
             )}
           </div>
-
-          {showSearchDropdown && filteredBairros.length > 0 && (
-            <div className="absolute left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-xl bg-slate-900 border border-slate-700 shadow-2xl z-50 text-xs">
-              {filteredBairros.slice(0, 8).map(b => (
-                <button
-                  key={b.id}
-                  onClick={() => handleSelectBairroSearch(b.id, b.name)}
-                  className="w-full text-left px-3 py-2 hover:bg-slate-800 text-slate-200 hover:text-white flex items-center justify-between border-b border-slate-800/50 last:border-0"
-                >
-                  <span className="font-medium truncate">{b.name}</span>
-                  <span className="text-[10px] text-rose-400">Ver no mapa →</span>
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       </div>
     </header>
